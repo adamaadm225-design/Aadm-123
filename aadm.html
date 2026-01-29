@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منصة رصد استهلاك الطاقة</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Tajawal', sans-serif; background: #0f172a; color: #f8fafc; overflow-x: hidden; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .tab-content { display: none; }
+        .active-tab { display: block; animation: fadeIn 0.5s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .nav-btn { transition: all 0.3s; border-radius: 12px; cursor: pointer; }
+        .active-nav { background: #10b981 !important; color: white !important; box-shadow: 0 0 15px rgba(16, 185, 129, 0.4); }
+        input, select { background: rgba(15, 23, 42, 0.8) !important; border: 1px solid rgba(255,255,255,0.1) !important; color: white !important; }
+        
+        .switch { position: relative; display: inline-block; width: 44px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #334155; transition: .4s; border-radius: 20px; }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: #10b981; }
+        input:checked + .slider:before { transform: translateX(24px); }
+
+        #print-area { 
+            display: none; 
+            padding: 30px; 
+            background: white !important; 
+            color: black !important; 
+            direction: rtl;
+        }
+        #print-area table { width: 100%; border-collapse: collapse; margin-top: 15px; margin-bottom: 20px; }
+        #print-area th, #print-area td { border: 1px solid #000 !important; padding: 10px; text-align: center; color: black !important; font-size: 13px; }
+        #print-area th { background: #f2f2f2 !important; font-weight: bold; }
+        .print-header { border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
+        .stats-box { border: 1px solid #000; padding: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <header class="p-4 flex justify-between items-center no-print">
+        <div>
+            <h1 class="text-xl font-bold bg-gradient-to-r from-emerald-400 to-blue-500 bg-clip-text text-transparent">منصة رصد استهلاك الطاقة</h1>
+            <p class="text-[10px] text-slate-400 font-bold mt-0.5">تحت إشراف آدم محمد</p>
+            <p id="live-clock" class="text-[9px] text-slate-500 font-mono mt-1"></p>
+        </div>
+        <div class="glass p-2 px-3 rounded-xl flex items-center gap-2">
+            <span class="text-[9px] font-bold uppercase tracking-wider">الحساب المالي</span>
+            <label class="switch">
+                <input type="checkbox" id="cost-toggle" onchange="toggleCostMode()">
+                <span class="slider"></span>
+            </label>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 pb-32">
+        
+        <div id="home" class="tab-content active-tab no-print">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+                <div class="glass p-5 rounded-[1.5rem] border-r-4 border-blue-500">
+                    <p class="text-slate-400 text-xs mb-1">إجمالي الاستهلاك</p>
+                    <h2 id="home-total-sum" class="text-3xl font-bold">0 <span class="text-xs text-blue-400 font-normal">kWh</span></h2>
+                </div>
+                <div id="cost-card" class="glass p-5 rounded-[1.5rem] border-r-4 border-emerald-500 hidden">
+                    <p class="text-slate-400 text-xs mb-1">التكلفة الإجمالية</p>
+                    <h2 id="home-total-cost" class="text-3xl font-bold text-emerald-400">0</h2>
+                </div>
+                <div class="glass p-5 rounded-[1.5rem] border-r-4 border-amber-500">
+                    <p class="text-slate-400 text-xs mb-1">الأكثر استهلاكاً 🔥</p>
+                    <h2 id="home-max-meter" class="text-xl font-bold text-amber-500">--</h2>
+                    <p id="home-max-loc" class="text-[10px] text-slate-500"></p>
+                </div>
+                <div class="glass p-5 rounded-[1.5rem] border-r-4 border-purple-500">
+                    <p class="text-slate-400 text-xs mb-1">المتوسط العام</p>
+                    <h2 id="home-avg" class="text-2xl font-bold">0</h2>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                <button onclick="toggleTab('readings')" class="glass p-4 rounded-xl flex flex-col items-center gap-2 hover:bg-emerald-500/10 transition">
+                    <span class="text-xl">✍️</span><span class="text-[10px]">قراءة جديدة</span>
+                </button>
+                <button onclick="toggleTab('meters')" class="glass p-4 rounded-xl flex flex-col items-center gap-2 hover:bg-blue-500/10 transition">
+                    <span class="text-xl">📟</span><span class="text-[10px]">العدادات</span>
+                </button>
+                <button onclick="toggleTab('reports')" class="glass p-4 rounded-xl flex flex-col items-center gap-2 hover:bg-purple-500/10 transition">
+                    <span class="text-xl">📊</span><span class="text-[10px]">التقارير</span>
+                </button>
+                <button onclick="exportBackup()" class="glass p-4 rounded-xl flex flex-col items-center gap-2 hover:bg-slate-500/10 transition">
+                    <span class="text-xl">💾</span><span class="text-[10px]">نسخة احتياطية</span>
+                </button>
+            </div>
+
+            <div class="glass p-5 rounded-[1.5rem]">
+                <h3 class="text-xs font-bold mb-3 text-slate-400 uppercase tracking-widest">📍 حالة المواقع المسجلة</h3>
+                <div id="location-chips" class="flex flex-wrap gap-2"></div>
+            </div>
+        </div>
+
+        <div id="meters" class="tab-content no-print">
+            <div class="glass p-6 rounded-[2rem] max-w-lg mx-auto mb-6">
+                <h2 class="text-xl font-bold mb-4">تعريف عداد</h2>
+                <div class="space-y-3">
+                    <input type="text" id="m-name" placeholder="إسم العداد" class="w-full p-3 rounded-xl text-sm outline-none">
+                    <input type="text" id="m-acc" placeholder="رقم حساب العداد" class="w-full p-3 rounded-xl text-sm outline-none">
+                    <input type="text" id="m-loc" placeholder="الموقع" class="w-full p-3 rounded-xl text-sm outline-none">
+                    <div class="flex items-center gap-2 glass p-2 px-3 rounded-xl">
+                        <span class="text-[10px] text-slate-400">السعر (اختياري):</span>
+                        <input type="number" id="m-price" step="0.01" placeholder="0.18" class="w-full bg-transparent border-none text-emerald-400 font-bold">
+                    </div>
+                    <button onclick="addMeter()" class="w-full bg-emerald-600 p-3 rounded-xl font-bold text-sm">حفظ</button>
+                </div>
+            </div>
+            <div id="meters-list" class="space-y-2"></div>
+        </div>
+
+        <div id="readings" class="tab-content no-print">
+            <div class="glass p-6 rounded-[2rem] max-w-lg mx-auto">
+                <h2 class="text-xl font-bold mb-4 text-center">تسجيل القراءة اليومية</h2>
+                <div class="space-y-4">
+                    <select id="r-meter-id" class="w-full p-3 rounded-xl text-sm outline-none"></select>
+                    <input type="date" id="r-date" class="w-full p-3 rounded-xl text-sm outline-none">
+                    <input type="number" id="r-value" placeholder="القراءة (kWh)" class="w-full p-3 rounded-xl text-xl font-bold text-center">
+                    <button onclick="addReading()" class="w-full bg-white text-slate-900 p-3 rounded-xl font-bold">تأكيد الحفظ ✅</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="reports" class="tab-content no-print">
+            <div class="glass p-5 rounded-[1.5rem] mb-4">
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <input type="date" id="f-start" class="p-2 rounded-lg text-xs" onchange="updateUI()">
+                    <input type="date" id="f-end" class="p-2 rounded-lg text-xs" onchange="updateUI()">
+                </div>
+                <div class="mb-4">
+                    <p class="text-[10px] text-slate-400 mb-2 font-bold uppercase">اختر العدادات للطباعة:</p>
+                    <div id="meter-selector" class="flex flex-wrap gap-2"></div>
+                </div>
+                <button onclick="printReport()" class="w-full bg-blue-600 p-3 rounded-xl font-bold text-sm">🖨️ طباعة التقرير المختار (PDF)</button>
+            </div>
+
+            <div class="glass rounded-[1.5rem] overflow-hidden overflow-x-auto">
+                <table class="w-full text-xs text-right">
+                    <thead class="bg-white/5 text-slate-400">
+                        <tr>
+                            <th class="p-3">التاريخ</th>
+                            <th class="p-3">العداد</th>
+                            <th class="p-3">رقم الحساب</th> <th class="p-3">الموقع</th>
+                            <th class="p-3">القراءة</th>
+                            <th class="cost-col p-3 hidden">التكلفة</th>
+                            <th class="p-3">الإجراء</th> </tr>
+                    </thead>
+                    <tbody id="readings-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 glass p-1.5 rounded-2xl flex gap-1 no-print z-[1000] shadow-2xl">
+        <button onclick="toggleTab('home')" id="nav-home" class="nav-btn p-3 px-5 active-nav">🏠</button>
+        <button onclick="toggleTab('meters')" id="nav-meters" class="nav-btn p-3 px-5 text-slate-400">📟</button>
+        <button onclick="toggleTab('readings')" id="nav-readings" class="nav-btn p-3 px-5 text-slate-400">✍️</button>
+        <button onclick="toggleTab('reports')" id="nav-reports" class="nav-btn p-3 px-5 text-slate-400">📄</button>
+    </nav>
+
+    <div id="print-area">
+        <div class="print-header">
+            <h1 style="font-size: 26px; margin: 0; color: black;">منصة رصد استهلاك الطاقة</h1>
+            <p style="margin: 0; color: black; font-size: 14px;">تحت إشراف آدم محمد</p>
+            <p id="p-date-range" style="margin: 5px 0; color: black; font-weight: bold;"></p>
+        </div>
+
+        <h4 style="color: black; margin-bottom: 5px;">أولاً: السجل التفصيلي (اليومي)</h4>
+        <table id="p-daily-table"></table>
+
+        <h4 style="color: black; margin-top: 30px; margin-bottom: 5px;">ثانياً: ملخص إجمالي العدادات</h4>
+        <table id="p-summary-table"></table>
+
+        <h4 style="color: black; margin-top: 30px; margin-bottom: 10px;">ثالثاً: التحليل الإحصائي</h4>
+        <div class="stats-box">
+            <div>
+                <p>• الأعلى استهلاكاً: <span id="p-max-m" style="font-weight: bold;">--</span></p>
+                <p>• الأقل استهلاكاً: <span id="p-min-m" style="font-weight: bold;">--</span></p>
+            </div>
+            <div>
+                <p>• متوسط الاستهلاك العام: <span id="p-avg-m" style="font-weight: bold;">0.00</span> kWh</p>
+                <p>• إجمالي قراءات الفترة: <span id="p-total-m" style="font-weight: bold;">0</span> kWh</p>
+            </div>
+            <div id="p-cost-summary" class="hidden" style="grid-column: span 2; border-top: 1px dashed #000; padding-top: 10px; margin-top: 5px; color: black;">
+                <p>• التكلفة الإجمالية للفترة: <span id="p-total-cost-val" style="font-weight: bold; color: green;">0.00</span> ريال</p>
+            </div>
+        </div>
+
+        <div style="margin-top: 60px; text-align: left; padding-left: 50px;">
+            <p style="color: black;">توقيع المسؤول: __________________</p>
+        </div>
+    </div>
+
+    <script>
+        // الكود البرمجي بالكامل كما هو دون تعديل لضمان استقرار النظام
+        let meters = JSON.parse(localStorage.getItem('ep_final_meters')) || [];
+        let readings = JSON.parse(localStorage.getItem('ep_final_readings')) || [];
+        let config = JSON.parse(localStorage.getItem('ep_final_config')) || { showCost: false };
+
+        function save() {
+            localStorage.setItem('ep_final_meters', JSON.stringify(meters));
+            localStorage.setItem('ep_final_readings', JSON.stringify(readings));
+            localStorage.setItem('ep_final_config', JSON.stringify(config));
+        }
+
+        function toggleCostMode() {
+            config.showCost = document.getElementById('cost-toggle').checked;
+            save(); updateUI();
+        }
+
+        function toggleTab(id) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active-tab'));
+            document.querySelectorAll('.nav-btn').forEach(b => { b.classList.remove('active-nav'); b.classList.add('text-slate-400'); });
+            document.getElementById(id).classList.add('active-tab');
+            document.getElementById('nav-' + id).classList.add('active-nav');
+            document.getElementById('nav-' + id).classList.remove('text-slate-400');
+            updateUI();
+        }
+
+        function addMeter() {
+            const name = document.getElementById('m-name').value;
+            const acc = document.getElementById('m-acc').value;
+            const loc = document.getElementById('m-loc').value;
+            const price = parseFloat(document.getElementById('m-price').value) || 0.18;
+            if(!name || !acc || !loc) return alert("أكمل البيانات");
+            meters.push({ id: Date.now(), name, acc, loc, price });
+            save(); updateUI();
+            alert("تم الحفظ");
+            document.getElementById('m-name').value = '';
+            document.getElementById('m-acc').value = '';
+            document.getElementById('m-loc').value = '';
+        }
+
+        function addReading() {
+            const mId = parseInt(document.getElementById('r-meter-id').value);
+            const date = document.getElementById('r-date').value;
+            const val = parseFloat(document.getElementById('r-value').value);
+            if(!mId || !date || isNaN(val)) return alert("بيانات ناقصة");
+            readings.push({ id: Date.now(), mId, date, val });
+            save(); updateUI();
+            alert("تم تسجيل القراءة");
+            document.getElementById('r-value').value = '';
+        }
+
+        function updateUI() {
+            const isCost = config.showCost;
+            document.getElementById('cost-toggle').checked = isCost;
+            isCost ? document.getElementById('cost-card').classList.remove('hidden') : document.getElementById('cost-card').classList.add('hidden');
+            document.querySelectorAll('.cost-col').forEach(el => isCost ? el.classList.remove('hidden') : el.classList.add('hidden'));
+
+            const start = document.getElementById('f-start').value;
+            const end = document.getElementById('f-end').value;
+            const filtered = readings.filter(r => (!start || r.date >= start) && (!end || r.date <= end));
+
+            let tQty = 0, tVal = 0, mSums = {};
+            filtered.forEach(r => {
+                const m = meters.find(mtr => mtr.id === r.mId);
+                tQty += r.val;
+                if(m) { tVal += (r.val * m.price); mSums[m.id] = (mSums[m.id] || 0) + r.val; }
+            });
+
+            document.getElementById('home-total-sum').innerText = tQty.toLocaleString();
+            document.getElementById('home-total-cost').innerText = tVal.toLocaleString(undefined, {minimumFractionDigits:2});
+            document.getElementById('home-avg').innerText = (tQty / (meters.length || 1)).toFixed(2);
+            
+            let sorted = Object.entries(mSums).sort((a,b) => b[1] - a[1]);
+            if(sorted.length > 0) {
+                const topM = meters.find(m => m.id == sorted[0][0]);
+                document.getElementById('home-max-meter').innerText = topM.name;
+                document.getElementById('home-max-loc').innerText = topM.loc;
+            }
+
+            document.getElementById('readings-table-body').innerHTML = filtered.sort((a,b) => b.date.localeCompare(a.date)).map(r => {
+                const m = meters.find(mtr => mtr.id === r.mId);
+                return `<tr class="border-b border-white/5">
+                    <td class="p-3 text-slate-400">${r.date}</td>
+                    <td class="p-3 font-bold text-blue-400">${m?m.name:'--'}</td>
+                    <td class="p-3 text-slate-500">${m?m.acc:'--'}</td>
+                    <td class="p-3 text-xs">${m?m.loc:'--'}</td>
+                    <td class="p-3 font-bold">${r.val}</td>
+                    <td class="cost-col p-3 text-emerald-500 font-bold ${isCost?'':'hidden'}">${m ? (r.val * m.price).toFixed(2) : '0'}</td>
+                    <td class="p-3"><button onclick="deleteReading(${r.id})" class="text-red-500/50 hover:text-red-500">🗑️</button></td>
+                </tr>`;
+            }).join('');
+
+            const locs = [...new Set(meters.map(m => m.loc))];
+            document.getElementById('location-chips').innerHTML = locs.map(l => `<span class="bg-blue-500/10 text-blue-400 p-2 px-3 rounded-lg text-[10px] border border-blue-500/20">${l}</span>`).join('');
+            document.getElementById('r-meter-id').innerHTML = '<option value="">إختر العداد...</option>' + meters.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+            document.getElementById('meter-selector').innerHTML = meters.map(m => `<label class="glass p-2 px-3 rounded-lg flex items-center gap-2 cursor-pointer has-[:checked]:bg-emerald-500/20 text-[10px]"><input type="checkbox" class="m-check" value="${m.id}" checked> ${m.name}</label>`).join('');
+            document.getElementById('meters-list').innerHTML = meters.map(m => `<div class="glass p-3 rounded-xl flex justify-between items-center text-xs"><div><b>${m.name}</b> <span class="text-slate-500 mr-2">حساب: ${m.acc}</span></div><button onclick="deleteMeter(${m.id})" class="text-red-400">حذف</button></div>`).join('');
+        }
+
+        function printReport() {
+            const selectedIds = Array.from(document.querySelectorAll('.m-check:checked')).map(el => parseInt(el.value));
+            if(selectedIds.length === 0) return alert("اختر عداد واحد على الأقل");
+            const start = document.getElementById('f-start').value || 'البداية';
+            const end = document.getElementById('f-end').value || 'اليوم';
+            document.getElementById('p-date-range').innerText = `الفترة الزمنية: من ${start} إلى ${end}`;
+            const isCost = config.showCost;
+            isCost ? document.getElementById('p-cost-summary').classList.remove('hidden') : document.getElementById('p-cost-summary').classList.add('hidden');
+            const filtered = readings.filter(r => selectedIds.includes(r.mId) && (!document.getElementById('f-start').value || r.date >= document.getElementById('f-start').value) && (!document.getElementById('f-end').value || r.date <= document.getElementById('f-end').value));
+            if(filtered.length === 0) return alert("لا توجد بيانات للفترة المحددة");
+            let daily = `<tr><th>التاريخ</th><th>العداد</th><th>رقم الحساب</th><th>الموقع</th><th>القراءة (kWh)</th>${isCost?'<th>التكلفة</th>':''}</tr>`;
+            filtered.sort((a,b) => a.date.localeCompare(b.date)).forEach(r => {
+                const m = meters.find(mtr => mtr.id === r.mId);
+                daily += `<tr><td>${r.date}</td><td>${m?m.name:''}</td><td>${m?m.acc:''}</td><td>${m?m.loc:''}</td><td>${r.val}</td>${isCost?`<td>${(r.val * m.price).toFixed(2)}</td>`:''}</tr>`;
+            });
+            document.getElementById('p-daily-table').innerHTML = daily;
+            let summary = `<tr><th>إسم العداد</th><th>رقم الحساب</th><th>الموقع</th><th>إجمالي الاستهلاك</th>${isCost?'<th>إجمالي التكلفة</th>':''}</tr>`;
+            let totalQ = 0, totalC = 0, mSums = {};
+            selectedIds.forEach(id => {
+                const m = meters.find(mtr => mtr.id === id);
+                const sumQ = filtered.filter(r => r.mId === id).reduce((s,r) => s + r.val, 0);
+                const sumC = sumQ * (m ? m.price : 0);
+                summary += `<tr><td>${m.name}</td><td>${m.acc}</td><td>${m.loc}</td><td>${sumQ}</td>${isCost?`<td>${sumC.toFixed(2)}</td>`:''}</tr>`;
+                totalQ += sumQ; totalC += sumC;
+                mSums[m.name] = sumQ;
+            });
+            document.getElementById('p-summary-table').innerHTML = summary;
+            let sorted = Object.entries(mSums).sort((a,b) => b[1] - a[1]);
+            document.getElementById('p-total-m').innerText = totalQ;
+            document.getElementById('p-avg-m').innerText = (totalQ / (selectedIds.length || 1)).toFixed(2);
+            document.getElementById('p-max-m').innerText = sorted.length > 0 ? sorted[0][0] : '--';
+            document.getElementById('p-min-m').innerText = sorted.length > 0 ? sorted[sorted.length-1][0] : '--';
+            document.getElementById('p-total-cost-val').innerText = totalC.toFixed(2);
+            const element = document.getElementById('print-area');
+            element.style.display = 'block';
+            const opt = {
+                margin: 10,
+                filename: `Report_Energy.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            html2pdf().set(opt).from(element).save().then(() => {
+                element.style.display = 'none';
+            });
+        }
+
+        function deleteMeter(id) { if(confirm("حذف العداد؟")) { meters = meters.filter(m => m.id !== id); save(); updateUI(); } }
+        function deleteReading(id) { if(confirm("حذف القراءة؟")) { readings = readings.filter(r => r.id !== id); save(); updateUI(); } }
+        function exportBackup() {
+            const blob = new Blob([JSON.stringify({meters, readings, config})], {type: 'application/json'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+            a.download = `Backup.json`; a.click();
+        }
+
+        setInterval(() => { document.getElementById('live-clock').innerText = new Date().toLocaleString('ar-SA'); }, 1000);
+        updateUI();
+    </script>
+</body>
+</html>
